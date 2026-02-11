@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Chat App</title>
+  <style>
+    body { font-family: Arial, sans-serif; background:#f3f4f6; margin:0; }
+    .container { max-width: 950px; margin: 30px auto; padding: 0 12px; }
+    .card { background:#fff; border-radius:10px; box-shadow:0 6px 18px rgba(0,0,0,.08); overflow:hidden; }
+    .header { background:#2f3e56; color:#fff; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; }
+    .header h2 { margin:0; font-size:20px; }
+    .header .right { display:flex; gap:10px; align-items:center; }
+    .btn { cursor:pointer; border:none; padding:8px 12px; border-radius:8px; }
+    .btn-primary { background:#2563eb; color:#fff; }
+    .btn-secondary { background:#6b7280; color:#fff; }
+    .btn-danger { background:#ef4444; color:#fff; }
+    .body { display:flex; min-height: 520px; }
+    .sidebar { width:260px; border-right:1px solid #e5e7eb; padding:14px; background:#f9fafb; }
+    .sidebar .label { font-size:12px; color:#6b7280; margin-top:12px; margin-bottom:6px; }
+    .sidebar .box { background:#fff; border:1px solid #e5e7eb; border-radius:8px; padding:10px; }
+    select, input { width:100%; padding:10px; border-radius:8px; border:1px solid #d1d5db; outline:none; }
+    .chat { flex:1; display:flex; flex-direction:column; }
+    .messages { flex:1; padding:14px; overflow:auto; background:#fff; }
+    .msg { margin:8px 0; padding:10px 12px; border-radius:10px; background:#f3f4f6; max-width: 85%; }
+    .msg.me { background:#dbeafe; margin-left:auto; }
+    .meta { font-size:12px; color:#6b7280; margin-bottom:4px; }
+    .typing { height:18px; padding:0 14px; color:#6b7280; font-size:12px; }
+    .composer { display:flex; gap:10px; padding:14px; border-top:1px solid #e5e7eb; background:#fff; }
+    .composer input { flex:1; }
+    .system { font-size:12px; color:#374151; background:#eef2ff; padding:8px 10px; border-radius:10px; margin:8px 0; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <div class="header">
+        <h2>Chat app</h2>
+        <div class="right">
+          <button id="leaveBtn" class="btn btn-secondary" disabled>Leave Room</button>
+          <button id="logoutBtn" class="btn btn-danger">Logout</button>
+        </div>
+      </div>
+
+      <div class="body">
+        <!-- LEFT SIDEBAR -->
+        <div class="sidebar">
+          <div class="box" id="userInfo">Loading...</div>
+
+          <div class="label">Room</div>
+          <select id="roomSelect">
+            <option value="devops">devops</option>
+            <option value="cloud">cloud</option>
+            <option value="sports">sports</option>
+          </select>
+
+          <div style="margin-top:10px;">
+            <button id="joinBtn" class="btn btn-primary" style="width:100%;">Join Chat Room</button>
+          </div>
+
+          <div class="label">Current Room</div>
+          <div class="box" id="currentRoomBox">Not joined</div>
+
+          <div class="label">Status</div>
+          <div class="box" id="statusBox">Disconnected</div>
+        </div>
+
+        <!-- CHAT AREA -->
+        <div class="chat">
+          <div class="messages" id="messages"></div>
+          <div class="typing" id="typingLine"></div>
+
+          <div class="composer">
+            <input type="text" id="messageInput" placeholder="Type your message here..." />
+            <button id="sendBtn" class="btn btn-primary">Send</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    // session check
+    const user = JSON.parse(localStorage.getItem("user"));
+    if (!user) window.location.href = "/";
+
+    const userInfo = document.getElementById("userInfo");
+    const statusBox = document.getElementById("statusBox");
+    const currentRoomBox = document.getElementById("currentRoomBox");
+    const messagesDiv = document.getElementById("messages");
+    const typingLine = document.getElementById("typingLine");
+
+    userInfo.innerHTML = "<b>Username:</b> " + user.username;
+
+    const socket = io();
+
+    let currentRoom = "";
+    let typingTimeout = null;
+
+    function addSystem(text) {
+      const div = document.createElement("div");
+      div.className = "system";
+      div.innerText = text;
+      messagesDiv.appendChild(div);
+      messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+
+    function addMessage(from, message) {
+      const wrap = document.createElement("div");
+      wrap.className = "msg" + (from === user.username ? " me" : "");
+      wrap.innerHTML = `<div class="meta">${from}</div><div>${message}</div>`;
+      messagesDiv.appendChild(wrap);
+      messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+
+    socket.on("connect", () => {
+      statusBox.innerText = "Connected: " + socket.id;
+      addSystem("Connected");
+    });
+
+    socket.on("disconnect", () => {
+      statusBox.innerText = "Disconnected";
+      addSystem("Disconnected");
+    });
+
+    // room system message from server
+    socket.on("system", (msg) => {
+      addSystem(msg);
+    });
+
+    // history from MongoDB
+    socket.on("roomHistory", (messages) => {
+      addSystem("--- Previous Messages ---");
+      messages.forEach((m) => addMessage(m.from_user, m.message));
+    });
+
+    // receive live messages
+    socket.on("receiveMessage", (data) => {
+      addMessage(data.from, data.message);
+    });
+
+    // JOIN
+    document.getElementById("joinBtn").onclick = () => {
+      const room = document.getElementById("roomSelect").value;
+
+      // clear UI so history doesn't repeat
+      messagesDiv.innerHTML = "";
+      typingLine.innerText = "";
+
+      currentRoom = room;
+      currentRoomBox.innerText = room;
+
+      socket.emit("joinRoom", room);
+
+      document.getElementById("leaveBtn").disabled = false;
+    };
+
+    // LEAVE (client-side + server side event)
+    document.getElementById("leaveBtn").onclick = () => {
+      if (!currentRoom) return;
+
+      socket.emit("leaveRoom", currentRoom); // we will add server handler below
+      addSystem("Left room: " + currentRoom);
+
+      currentRoom = "";
+      currentRoomBox.innerText = "Not joined";
+      typingLine.innerText = "";
+      document.getElementById("leaveBtn").disabled = true;
+    };
+
+    // SEND MESSAGE
+    document.getElementById("sendBtn").onclick = () => {
+      const msg = document.getElementById("messageInput").value.trim();
+      if (!currentRoom) return alert("Join a room first!");
+      if (!msg) return;
+
+      socket.emit("sendMessage", {
+        room: currentRoom,
+        message: msg,
+        from: user.username
+      });
+
+      document.getElementById("messageInput").value = "";
+    };
+
+    // LOGOUT
+    document.getElementById("logoutBtn").onclick = () => {
+      localStorage.removeItem("user");
+      window.location.href = "/";
+    };
+
+   
+  </script>
+</body>
+</html>

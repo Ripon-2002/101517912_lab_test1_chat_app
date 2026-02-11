@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Private Chat</title>
+  <style>
+    body { font-family: Arial; background:#f3f4f6; padding:20px; }
+    #messages { height:300px; overflow:auto; background:#fff; padding:10px; border-radius:8px; }
+    input { padding:10px; width:70%; }
+    button { padding:10px; }
+    #typing { font-size:12px; color:gray; }
+  </style>
+</head>
+<body>
+
+<h2>Private Chat</h2>
+
+<p>Your socket ID: <span id="myId"></span></p>
+
+<input id="targetId" placeholder="Enter friend's socket ID" />
+
+<div id="messages"></div>
+<div id="typing"></div>
+
+<input id="msgInput" placeholder="Type message..." />
+<button onclick="sendMsg()">Send</button>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+  const socket = io();
+  const user = JSON.parse(localStorage.getItem("user"));
+
+  const messages = document.getElementById("messages");
+  const typingDiv = document.getElementById("typing");
+
+  socket.on("connect", () => {
+    document.getElementById("myId").innerText = socket.id;
+  });
+
+  function addMessage(text) {
+    const div = document.createElement("div");
+    div.innerText = text;
+    messages.appendChild(div);
+  }
+
+  function sendMsg() {
+    const to = document.getElementById("targetId").value;
+    const msg = document.getElementById("msgInput").value;
+
+    socket.emit("privateMessage", {
+      to,
+      message: msg,
+      from: user.username
+    });
+
+    document.getElementById("msgInput").value = "";
+  }
+
+  socket.on("receivePrivateMessage", (data) => {
+    addMessage(data.from + ": " + data.message);
+  });
+
+  document.getElementById("msgInput").addEventListener("input", () => {
+    const to = document.getElementById("targetId").value;
+    socket.emit("typing", { to, from: user.username });
+  });
+
+  socket.on("showTyping", (from) => {
+    typingDiv.innerText = from + " is typing...";
+    setTimeout(() => typingDiv.innerText = "", 2000);
+  });
+</script>
+
+</body>
+</html>
